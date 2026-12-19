@@ -39,6 +39,7 @@ Firefox allows one automation session in total. Every `ffb` command opens that s
 2. **Open the page.** Run `ffb open <url>`. The first call opens a background tab; later calls reuse it. It waits until the page has settled and prints the final URL and title. Use `ffb open --new <url>` only to keep the previous page open as well.
    - If the title or URL shows a login page, stop and ask the user to log in in Firefox.
    - If the page is a bot check or shows no text after `ffb wait`, tell the user the page is blocked. Never try to solve a captcha.
+   - If a later command says it lost track of the tab (the user moved it, or the page changed its own URL), run `ffb open <url>` to continue in a new tab.
 
 3. **Extract, cheapest first.** Stop at the first command that answers the question:
    1. `ffb text [css-selector] [--max N]` - the visible text of the main content, or of one element (8000 characters by default).
@@ -50,4 +51,4 @@ Firefox allows one automation session in total. Every `ffb` command opens that s
 
 4. **Act, only when the user asked.** `ffb click <css-selector>` clicks the centre of the first matching element; `ffb press <key>` presses one character or a named key (`Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, arrows, `PageUp`, `PageDown`, `Home`, `End`). Read the page again afterwards to confirm the result.
 
-5. **Finish.** Run `ffb done`, even when the task failed. It closes only the tabs `ffb` opened.
+5. **Finish.** Run `ffb done`, even when the task failed. It closes only the tabs `ffb` opened. If it says it left tabs open, tell the user which pages they were on so they can close them; never close a tab you cannot identify.
