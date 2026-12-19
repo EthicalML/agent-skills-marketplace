@@ -22,7 +22,7 @@ from unittest import mock
 
 SKILL_DIR = (
     Path(__file__).resolve().parent.parent
-    / "plugins/workflow-automations/skills/firefox-browser"
+    / "plugins/browser/skills/firefox-browser"
 )
 SPEC = importlib.util.spec_from_file_location("ffb", SKILL_DIR / "ffb.py")
 assert SPEC and SPEC.loader

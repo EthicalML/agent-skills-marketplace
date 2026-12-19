@@ -20,9 +20,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import firefox_bidi
 
-HOME = Path(os.environ.get("FFB_HOME") or Path.home() / ".config/firefox-browser")
-STATE_FILE = HOME / "state.json"
-SESSION_FILE = HOME / "bidi-session.json"
+# Shared with the chrome-browser skill; FFB_HOME overrides it.
+HOME = Path(os.environ.get("FFB_HOME") or Path.home() / ".config/agent-skills/browser")
+STATE_FILE = HOME / "ffb-state.json"
+SESSION_FILE = HOME / "firefox-bidi-session.json"
 POLL_EXPRESSION = "(() => { const text = document.body?.innerText || ''; const lines = text.split(/\\n/).map(s => s.trim()).filter(Boolean); return {readyState: document.readyState, textLength: text.length, lastLine: lines.at(-1) || '', visibility: document.visibilityState}; })()"
 PAGE_EXPRESSION = "({url: location.href, title: document.title})"
 TEXT_EXPRESSION = "(() => {{ const selector = {selector}; const el = selector ? document.querySelector(selector) : document.querySelector('main') || document.body; return el?.innerText || ''; }})()"
