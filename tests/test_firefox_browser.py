@@ -82,6 +82,11 @@ class FakeFirefox:
         threading.Thread(target=self.serve, daemon=True).start()
 
     def close(self):
+        # On Linux close() alone leaves a socket blocked in accept() listening; shutdown() wakes it.
+        try:
+            self.server.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass  # macOS refuses shutdown() on a listening socket; close() is enough there
         self.server.close()
 
     def methods(self) -> list[str]:
