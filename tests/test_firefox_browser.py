@@ -77,6 +77,7 @@ class FakeFirefox:
         self.calls: list[tuple[str, dict]] = []
         self.tabs = {"owner-tab": "https://mail.example.com/inbox"}
         self.created_tabs: list[str] = []
+        self.click_url: str | None = None
         self.text = PAGE_TEXT
         threading.Thread(target=self.serve, daemon=True).start()
 
@@ -195,6 +196,10 @@ class FakeFirefox:
             if method == "browsingContext.captureScreenshot":
                 return {"data": base64.b64encode(b"fake png").decode()}
             if method == "input.performActions":
+                if self.click_url and params["actions"][0]["type"] == "pointer":
+                    self.tabs[params["context"]] = (
+                        self.click_url
+                    )  # the click followed a link
                 return {}
             if method == "script.evaluate":
                 return {
@@ -446,6 +451,20 @@ class FirefoxBrowserTests(unittest.TestCase):
         )
         self.assertNotIn("browsingContext.close", self.fake.methods())
         self.assertEqual(len(self.fake.tabs), 3)
+
+    def test_a_click_that_navigates_keeps_the_tab_found(self):
+        own = self.open_one()
+        self.fake.click_url = "https://example.com/next"
+        self.assertEqual(self.run_ffb("click", "#go"), (0, ""))
+        self.assertEqual(self.run_ffb("eval", "1 + 1"), (0, "2\n"))
+        evaluated = [
+            params["target"]["context"]
+            for method, params in self.fake.calls
+            if method == "script.evaluate"
+        ]
+        self.assertEqual(evaluated[-1], own)
+        self.assertEqual(self.run_ffb("done"), (0, ""))
+        self.assertEqual(list(self.fake.tabs), ["owner-tab"])
 
     def test_find_tabs_rules(self):
         tabs = [("a", "https://x/"), ("b", "https://y/"), ("c", "https://x/")]

@@ -148,6 +148,10 @@ def command_in_tab(sock, ids: list, state: dict, command: str, rest: list[str]) 
         firefox_bidi.click_at(sock, tab, int(point["x"]), int(point["y"]))
     elif command == "press":
         firefox_bidi.press(sock, tab, rest[0])
+    if command in {"click", "press"}:
+        # A click or key may start a navigation. Let it begin and settle, so the tab is remembered by its new URL.
+        time.sleep(1)
+        settle(sock, tab)
     return 0
 
 
