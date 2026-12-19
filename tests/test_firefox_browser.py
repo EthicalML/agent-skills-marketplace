@@ -76,6 +76,7 @@ class FakeFirefox:
         self.ended: list[str] = []
         self.calls: list[tuple[str, dict]] = []
         self.tabs = {"owner-tab": "https://mail.example.com/inbox"}
+        self.created_tabs: list[str] = []
         self.text = PAGE_TEXT
         threading.Thread(target=self.serve, daemon=True).start()
 
@@ -144,8 +145,23 @@ class FakeFirefox:
                     }
                 send_frame(conn, json.dumps(reply).encode())
 
+    def key(self, context: str) -> str:
+        """Like Firefox, context ids are new in every session: "<tab>@<session number>"."""
+        tab, _, session = context.partition("@")
+        if session != str(self.created) or tab not in self.tabs:
+            raise LookupError(
+                "no such frame", f"Browsing context with id {context} not found"
+            )
+        return tab
+
     def dispatch(self, method: str, params: dict) -> dict:
         with self.lock:
+            # Calls are recorded with stable tab keys, so tests can compare them across sessions.
+            params = dict(params)
+            if "context" in params:
+                params["context"] = self.key(params["context"])
+            if "target" in params:
+                params["target"] = {"context": self.key(params["target"]["context"])}
             self.calls.append((method, params))
             if method == "session.new":
                 if self.active:
@@ -160,16 +176,16 @@ class FakeFirefox:
                 self.active = None
                 return {}
             if method == "browsingContext.getTree":
-                return {
-                    "contexts": [
-                        {"context": tab, "url": url, "children": None}
-                        for tab, url in self.tabs.items()
-                    ]
-                }
+                contexts = [
+                    {"context": f"{tab}@{self.created}", "url": url}
+                    for tab, url in self.tabs.items()
+                ]
+                return {"contexts": contexts}
             if method == "browsingContext.create":
                 tab = f"tab-{len(self.calls)}"
                 self.tabs[tab] = "about:blank"
-                return {"context": tab}
+                self.created_tabs.append(tab)
+                return {"context": f"{tab}@{self.created}"}
             if method == "browsingContext.navigate":
                 self.tabs[params["context"]] = params["url"]
                 return {"navigation": "nav-1", "url": params["url"]}
@@ -266,7 +282,10 @@ class FirefoxBrowserTests(unittest.TestCase):
             if method == "browsingContext.create"
         )
         self.assertEqual(create, {"type": "tab", "background": True})
-        own = json.loads(ffb.STATE_FILE.read_text())["current"]
+        self.assertEqual(
+            json.loads(ffb.STATE_FILE.read_text()),
+            {"tabs": [{"index": 1, "url": "https://example.com/"}], "current": 0},
+        )
         self.assertEqual(
             self.run_ffb("text"),
             (0, "Example Domain\n\nThis domain is for use in examples.\n"),
@@ -278,7 +297,8 @@ class FirefoxBrowserTests(unittest.TestCase):
             for method, params in self.fake.calls
             if method == "script.evaluate"
         }
-        self.assertEqual(evaluated, {own})
+        self.assertEqual(evaluated, set(self.fake.created_tabs))
+        self.assertEqual(len(self.fake.created_tabs), 1)
         self.assertEqual(self.run_ffb("done"), (0, ""))
         self.assertEqual(
             self.fake.tabs, {"owner-tab": "https://mail.example.com/inbox"}
@@ -292,17 +312,21 @@ class FirefoxBrowserTests(unittest.TestCase):
         self.run_ffb("open", "--new", "https://example.com/c")
         state = json.loads(ffb.STATE_FILE.read_text())
         self.assertEqual(
-            [self.fake.tabs[tab] for tab in state["tabs"]],
-            ["https://example.com/b", "https://example.com/c"],
+            state["tabs"],
+            [
+                {"index": 1, "url": "https://example.com/b"},
+                {"index": 2, "url": "https://example.com/c"},
+            ],
         )
-        self.assertEqual(state["current"], state["tabs"][1])
-        self.run_ffb("done")
+        self.assertEqual(state["current"], 1)
+        self.assertEqual(self.run_ffb("done"), (0, ""))
         closed = [
             params["context"]
             for method, params in self.fake.calls
             if method == "browsingContext.close"
         ]
-        self.assertEqual(closed, state["tabs"])
+        self.assertEqual(closed, self.fake.created_tabs)
+        self.assertEqual(len(closed), 2)
         self.assertEqual(list(self.fake.tabs), ["owner-tab"])
         self.assert_no_session_left()
 
@@ -346,6 +370,104 @@ class FirefoxBrowserTests(unittest.TestCase):
         )
         self.assertEqual(target.read_bytes(), b"fake png")
         self.assert_no_session_left()
+
+    def open_one(self, url: str = "https://example.com/") -> str:
+        self.run_ffb("open", url)
+        return self.fake.created_tabs[-1]
+
+    def test_tab_found_by_url_when_its_position_moved(self):
+        own = self.open_one()
+        self.fake.tabs = {
+            "new-owner-tab": "https://news.example.com/",
+            **self.fake.tabs,
+        }
+        self.assertEqual(self.run_ffb("eval", "1 + 1"), (0, "2\n"))
+        evaluated = [
+            params["target"]["context"]
+            for method, params in self.fake.calls
+            if method == "script.evaluate"
+        ]
+        self.assertEqual(evaluated[-1], own)
+        self.assertEqual(
+            json.loads(ffb.STATE_FILE.read_text())["tabs"],
+            [{"index": 2, "url": "https://example.com/"}],
+        )
+
+    def test_position_and_url_together_win_over_a_later_tab_with_the_same_url(self):
+        own = self.open_one()
+        self.fake.tabs["owner-same-url"] = "https://example.com/"
+        self.assertEqual(self.run_ffb("done"), (0, ""))
+        closed = [
+            params["context"]
+            for method, params in self.fake.calls
+            if method == "browsingContext.close"
+        ]
+        self.assertEqual(closed, [own])
+        self.assertEqual(
+            self.fake.tabs,
+            {
+                "owner-tab": "https://mail.example.com/inbox",
+                "owner-same-url": "https://example.com/",
+            },
+        )
+
+    def test_refuses_when_the_url_changed_and_the_position_does_not_match(self):
+        own = self.open_one()
+        self.fake.tabs[own] = "https://example.com/elsewhere"
+        self.assertEqual(self.run_ffb("text"), (1, bidi.LOST + "\n"))
+        self.assertEqual(
+            self.run_ffb("done"),
+            (
+                1,
+                "could not identify 1 tab(s) this tool opened; left open, close them yourself\n",
+            ),
+        )
+        self.assertNotIn("browsingContext.close", self.fake.methods())
+        self.assertEqual(self.fake.tabs[own], "https://example.com/elsewhere")
+        self.assertFalse(ffb.STATE_FILE.exists())
+        self.assert_no_session_left()
+
+    def test_refuses_when_the_position_moved_and_the_url_is_not_unique(self):
+        own = self.open_one()
+        self.fake.tabs = {"owner-same-url": "https://example.com/", **self.fake.tabs}
+        self.assertEqual(self.run_ffb("text"), (1, bidi.LOST + "\n"))
+        evaluated = [
+            params["target"]["context"]
+            for method, params in self.fake.calls
+            if method == "script.evaluate"
+        ]
+        self.assertEqual(set(evaluated), {own})
+        self.assertEqual(
+            self.run_ffb("done"),
+            (
+                1,
+                "could not identify 1 tab(s) this tool opened; left open, close them yourself\n",
+            ),
+        )
+        self.assertNotIn("browsingContext.close", self.fake.methods())
+        self.assertEqual(len(self.fake.tabs), 3)
+
+    def test_find_tabs_rules(self):
+        tabs = [("a", "https://x/"), ("b", "https://y/"), ("c", "https://x/")]
+        self.assertEqual(
+            bidi.find_tabs(tabs, [{"index": 2, "url": "https://x/"}]), ["c"]
+        )
+        self.assertEqual(
+            bidi.find_tabs(tabs, [{"index": 0, "url": "https://y/"}]), ["b"]
+        )
+        self.assertEqual(
+            bidi.find_tabs(tabs, [{"index": 1, "url": "https://x/"}]), [None]
+        )
+        self.assertEqual(
+            bidi.find_tabs(tabs, [{"index": 9, "url": "https://z/"}]), [None]
+        )
+        self.assertEqual(
+            bidi.find_tabs(
+                tabs,
+                [{"index": 1, "url": "https://y/"}, {"index": 5, "url": "https://y/"}],
+            ),
+            ["b", None],
+        )
 
     def test_long_text_crosses_the_64k_frame_size_and_truncates(self):
         self.fake.text = "x" * 70000

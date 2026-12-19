@@ -66,17 +66,15 @@ def settle(sock, tab: str) -> None:
     print(f"page did not settle within {timeout} seconds; continuing")
 
 
-def command_open(sock, state: dict, url: str, force_new: bool) -> int:
-    open_tabs = firefox_bidi.top_contexts(sock)
-    tab = state.get("current")
-    if force_new or tab not in open_tabs:
+def command_open(sock, ids: list, state: dict, url: str, force_new: bool) -> int:
+    current = state.get("current")
+    tab = ids[current] if isinstance(current, int) and 0 <= current < len(ids) else None
+    if force_new or tab is None:
         tab = firefox_bidi.new_tab(sock)
-        # Save before navigating, so done can close the tab even if the navigation fails.
-        state["tabs"] = [
-            known for known in state.get("tabs", []) if known in open_tabs
-        ] + [tab]
-        state["current"] = tab
-        save_state(state)
+        # Recorded before navigating, so done can close the tab even if the navigation fails.
+        ids.append(tab)
+        state["tabs"].append({"index": -1, "url": ""})
+        state["current"] = len(ids) - 1
     firefox_bidi.navigate(sock, tab, url)
     settle(sock, tab)
     page = firefox_bidi.evaluate(sock, tab, PAGE_EXPRESSION)
@@ -109,10 +107,14 @@ def command_text(sock, tab: str, args: list[str]) -> int:
     return 0
 
 
-def command_in_tab(sock, state: dict, command: str, rest: list[str]) -> int:
-    tab = state.get("current")
-    if tab not in firefox_bidi.top_contexts(sock):
+def command_in_tab(sock, ids: list, state: dict, command: str, rest: list[str]) -> int:
+    current = state.get("current")
+    if not isinstance(current, int) or not 0 <= current < len(ids):
         print("no tab from this run; run ffb.py open <url> first")
+        return 1
+    tab = ids[current]
+    if tab is None:
+        print(firefox_bidi.LOST)
         return 1
     if command == "wait":
         settle(sock, tab)
@@ -149,11 +151,17 @@ def command_in_tab(sock, state: dict, command: str, rest: list[str]) -> int:
     return 0
 
 
-def command_done(sock, state: dict) -> None:
-    open_tabs = firefox_bidi.top_contexts(sock)
-    for tab in state.get("tabs", []):
-        if tab in open_tabs:
+def command_done(sock, ids: list) -> int:
+    """Close only the tabs this tool opened and can still identify with certainty."""
+    for tab in ids:
+        if tab:
             firefox_bidi.close_tab(sock, tab)
+    if ids.count(None):
+        print(
+            f"could not identify {ids.count(None)} tab(s) this tool opened; left open, close them yourself"
+        )
+        return 1
+    return 0
 
 
 def valid(command: str, rest: list[str]) -> bool:
@@ -184,18 +192,29 @@ def main(argv: list[str] | None = None) -> int:
                     f"attached to Firefox on {host}:{port}; ffb.py open <url> opens a background tab"
                 )
                 return 0
-            if command == "open":
-                return command_open(sock, state, rest[-1], len(rest) == 2)
+            records = state.setdefault("tabs", [])
+            ids = firefox_bidi.find_tabs(firefox_bidi.tab_list(sock), records)
             if command == "done":
-                command_done(sock, state)
+                result = command_done(sock, ids)
                 STATE_FILE.unlink(missing_ok=True)
-                return 0
-            return command_in_tab(sock, state, command, rest)
+                return result
+            try:
+                if command == "open":
+                    return command_open(sock, ids, state, rest[-1], len(rest) == 2)
+                return command_in_tab(sock, ids, state, command, rest)
+            finally:
+                # Firefox gives tabs new ids in every session: remember them by URL and position instead.
+                try:
+                    state["tabs"] = firefox_bidi.remember_tabs(
+                        firefox_bidi.tab_list(sock), ids, records
+                    )
+                except firefox_bidi.BidiError:
+                    pass
+                save_state(state)
     except firefox_bidi.NotRunning as error:
         if command == "done":
-            STATE_FILE.unlink(
-                missing_ok=True
-            )  # Firefox is closed, so the tabs this tool opened are gone too
+            # Firefox is closed, so the tabs this tool opened are gone too.
+            STATE_FILE.unlink(missing_ok=True)
             return 0
         print(error)
         return 1

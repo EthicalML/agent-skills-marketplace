@@ -22,6 +22,7 @@ from pathlib import Path
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 MAX_SESSIONS = "Maximum number of active sessions"
+LOST = "lost track of the Firefox tab this tool opened (it moved or changed URL); it stays open, close it yourself"
 BUSY = "another process holds the Firefox BiDi session (Firefox allows only one); try again when it is done"
 KEYS = {
     "Enter": "\ue007",
@@ -305,10 +306,34 @@ def evaluate(sock: socket.socket, context: str, expression: str, timeout: float 
     return value(result.get("result") or {})
 
 
-def top_contexts(sock: socket.socket) -> dict[str, str]:
-    """Every top-level tab: context id to URL."""
+def tab_list(sock: socket.socket) -> list[tuple[str, str]]:
+    """Every top-level tab in order: (context id, URL)."""
     tree = call(sock, "browsingContext.getTree", {"maxDepth": 0})
-    return {context["context"]: context.get("url", "") for context in tree.get("contexts", [])}
+    return [(context["context"], context.get("url", "")) for context in tree.get("contexts", [])]
+
+
+# Firefox hands out new context ids in every session, so a tab is remembered between commands by its URL and its
+# position in the tab list, and found again only when that is unambiguous.
+def find_tabs(tabs: list[tuple[str, str]], records: list[dict]) -> list[str | None]:
+    """The context id for each record: the tab at the saved position with the saved URL, else the only tab with that
+    URL, else None (lost: never guess)."""
+    found: list[str | None] = []
+    for record in records:
+        index, url = record.get("index"), record.get("url")
+        tab = None
+        if isinstance(index, int) and 0 <= index < len(tabs) and tabs[index][1] == url:
+            tab = tabs[index][0]
+        else:
+            matches = [context for context, tab_url in tabs if tab_url == url]
+            tab = matches[0] if len(matches) == 1 else None
+        found.append(tab if tab not in found else None)
+    return found
+
+
+def remember_tabs(tabs: list[tuple[str, str]], ids: list[str | None], records: list[dict]) -> list[dict]:
+    """New records for the tabs found this session; a lost tab keeps its old record."""
+    positions = {context: {"index": index, "url": url} for index, (context, url) in enumerate(tabs)}
+    return [positions.get(tab, record) if tab else record for tab, record in zip(ids, records, strict=True)]
 
 
 def new_tab(sock: socket.socket) -> str:
