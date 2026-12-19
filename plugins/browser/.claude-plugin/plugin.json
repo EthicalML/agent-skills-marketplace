@@ -1,0 +1,16 @@
+{
+  "name": "browser",
+  "description": "Read and act on websites in the user's own browser: Chrome through playwright-cli and the Playwright MCP Bridge extension (needs Node), or a separate headless or headed Chrome started with a copy of the user's cookies; or the user's running Firefox over WebDriver BiDi in pure Python (no Node). Read-only by default.",
+  "version": "0.1.0",
+  "keywords": [
+    "browser",
+    "chrome",
+    "firefox",
+    "playwright",
+    "webdriver-bidi",
+    "web automation"
+  ],
+  "skills": [
+    "./skills/"
+  ]
+}

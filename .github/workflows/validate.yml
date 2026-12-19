@@ -14,3 +14,5 @@ jobs:
         run: pip install pyyaml
       - name: Validate marketplace
         run: scripts/validate.sh
+      - name: Run Python tests
+        run: python3 -m unittest discover -s tests

@@ -10,6 +10,8 @@ scripts/validate.sh
 
 Every skill and manifest must pass this validation locally.
 
+If you change a skill's Python helper, also run `python3 -m unittest discover -s tests`.
+
 ## Skill authoring
 
 - Use the `writing-skills` skill when creating or revising a SKILL.md.
