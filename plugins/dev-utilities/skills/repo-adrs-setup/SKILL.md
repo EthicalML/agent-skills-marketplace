@@ -20,7 +20,7 @@ Read CONTRIBUTING.md via: gh api -H 'Accept: application/vnd.github.raw+json' re
 
 A repository's architecture as it is now, in a few files in `adrs/`, one per area. They are the single source of truth: reviewers read them first, a change that alters a decision edits the file in the same pull request, and git history is the log. Where a file and the code disagree, the code wins and the file is fixed in the same change.
 
-These are not per-change proposals. Design records for one piece of work (`repo-new-adr-rpi`, `.github/adrs/NNN-topic/`) stay where they are and are not copied here; once that work is built, its outcome is written into the area file it changed.
+These are not per-change proposals. Design records for one piece of work (`.github/adrs/NNN-topic/`) stay where they are and are not copied here; once that work is built, its outcome is written into the area file it changed.
 
 ## The files
 
