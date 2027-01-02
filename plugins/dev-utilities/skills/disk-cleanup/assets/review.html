@@ -33,6 +33,9 @@ pre{background:var(--code);padding:10px;border-radius:6px;overflow-x:auto;font-s
 button{background:none;border:1px solid var(--line);color:var(--fg);border-radius:4px;font-size:12px;padding:3px 8px;cursor:pointer}
 textarea{width:100%;min-height:34px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:4px;font:13px inherit;padding:4px;margin-top:4px}
 .total{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line);display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+td details{background:none;border:0;padding:0;margin:4px 0}td summary{padding:2px 0;color:var(--acc);font-size:13px}
+dd{margin:0 0 6px}dt{font-size:12px;color:var(--mut);text-transform:uppercase}
+.warn{color:#d97706;font-weight:600}
 @media (max-width:700px){.why{display:none}}
 </style>
 </head>
@@ -62,7 +65,12 @@ ${PLAN.tiers.map(t => `<h2><span class="tag" style="background:${TIER_COLORS[t.i
 <table><thead><tr><th></th><th>Item</th><th style="text-align:right">GB</th><th class="why">What / how</th></tr></thead><tbody>
 ${t.items.map(i => `<tr><td class="ck">${t.id === "risky" ? "" : `<input type="checkbox" data-id="${esc(i.id)}">`}</td>
 <td><b>${esc(i.name)}</b>${t.id === "risky" ? "" : `<textarea data-note="${esc(i.id)}" placeholder="note…"></textarea>`}</td><td class="sz">${i.gb || "–"}</td>
-<td class="why"><div class="muted">${esc(i.why)}</div>${i.cmd ? `<pre>${esc(i.cmd)}</pre>` : ""}</td></tr>`).join("")}</tbody></table>`).join("")}`;
+<td class="why"><div class="muted">${esc(i.why)}</div>${i.warn ? `<div class="warn">▲ ${esc(i.warn)}</div>` : ""}${more(i)}</td></tr>`).join("")}</tbody></table>`).join("")}`;
+function more(i) {
+  const rows = [["What the agent checked", i.checked], ["What you lose", i.lost], ["How it comes back", i.back], ["Folders", (i.paths || []).join("\n")]].filter(r => r[1]);
+  const inner = (rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v).replace(/\n/g, "<br>")}</dd>`).join("")}</dl>` : "") + (i.cmd ? `<pre>${esc(i.cmd)}</pre>` : "");
+  return inner ? `<details><summary>What is lost, and how it comes back</summary>${inner}</details>` : "";
+}
 function render() {
   let s = 0;
   document.querySelectorAll("input[data-id]").forEach(b => {
