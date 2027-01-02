@@ -45,7 +45,9 @@ Some findings need a specific check before you can classify them:
 
 ## Step 3 — Sort into tiers
 
-Put every finding into exactly one tier, with its size, what it is in one plain sentence, and the exact command:
+Look inside before you call a folder scratch: a `tmp` or `clean` folder can hold scripts and notes written by hand. Treat build output as easy only if git ignores it and it has rested for 14 days. Where a tool has its own clean command (`uv cache clean`, `brew cleanup --prune=all`), give the item that `cmd` and no `paths`.
+
+Put every finding into exactly one tier, with its size, what it is in one plain sentence, what you checked, what the user loses, how it comes back, and the exact command:
 
 | Tier id | Name | Rule |
 | --- | --- | --- |
@@ -58,7 +60,7 @@ Mark estimates as estimates. When two items overlap, such as pruning Docker and 
 
 ## Step 4 — Render the review page
 
-Write `tmp/disk-cleanup/plan.json`:
+Write `tmp/disk-cleanup/plan.json`. Give every item that the script is to remove its full paths in `paths`, and put folders the user said to keep in `keep`:
 
 ```json
 {
@@ -68,13 +70,17 @@ Write `tmp/disk-cleanup/plan.json`:
   "notes": [{"title": "Optional note", "text": "Plain text", "code": "optional commands"}],
   "breakdown": [{"name": "Docker Desktop VM", "gb": 207, "items": [["Docker.raw", 207]]}],
   "tiers": [{"id": "quick", "name": "Quick wins", "desc": "One line on the tier.",
-             "items": [{"id": "instr", "gb": 61, "name": "Xcode Instruments traces", "why": "Plain sentence.", "cmd": "exact command"}]}]
+             "items": [{"id": "instr", "gb": 61, "name": "Xcode Instruments traces", "why": "Plain sentence.",
+                        "checked": "Last written 4 months ago.", "lost": "Old profiling traces.", "back": "Record again.",
+                        "paths": ["/full/path"], "cmd": "exact command"}]}],
+  "keep": ["~/work/records"]
 }
 ```
 
-Note the two shapes: `breakdown[].items` are `[label, gb]` pairs, while `tiers[].items` are objects with `id`, `gb`, `name`, `why` and `cmd`. `breakdown` groups the whole used total into 6 to 12 groups that add up to it, with an unattributed group for the remainder. Item ids must be unique. Then render and open:
+Note the two shapes: `breakdown[].items` are `[label, gb]` pairs, while `tiers[].items` are objects with `id`, `gb`, `name`, `why`, `checked`, `lost`, `back`, `paths` and `cmd`. `breakdown` groups the whole used total into 6 to 12 groups that add up to it, with an unattributed group for the remainder. Item ids must be unique. Then look, render and open. `look` notes how each path is now and adds a warning to every item that holds something which can't be made again (not in git, commits only in that copy, a `.env` or a key). Read the warnings and move such items to `choice`.
 
 ```bash
+python3 "$SKILL_DIR/scripts/act.py" look tmp/disk-cleanup/plan.json
 python3 "$SKILL_DIR/scripts/render.py" tmp/disk-cleanup/plan.json tmp/disk-cleanup/review.html
 open tmp/disk-cleanup/review.html   # xdg-open on Linux
 ```
@@ -85,13 +91,25 @@ Tell the user the headline in chat: the top three offenders and the total each t
 
 Read the pasted choices. A ticked item is approved. A note that asks a question is not approval: answer it in Step 6 and do nothing to that item. A note that approves an unticked item ("ok delete") counts as approval.
 
-Record `df -h /` before starting. Then work through the approved items:
+Record `df -h /` before starting. Save the pasted choices as `tmp/disk-cleanup/choices.md`, then let the script act:
 
-1. **Regenerable data** (caches, build outputs, models, old tool versions): use the tool's own clean command where one exists (`uv cache clean`, `brew cleanup --prune=all`, `pyenv uninstall`, `colima delete`), otherwise `rm -rf`.
-2. **Git worktrees:** re-run the Step 2 checks immediately before removing, then `git worktree remove --force <dir>` and `git worktree prune`. If a checkout gained changes since the scan, skip it and say why.
-3. **User data** (screenshots, downloads, project scratch, anything not regenerable): move it into `~/.Trash/cleanup-<date>/`, never `rm`. The space frees when the user empties the Trash.
-4. **Docker Desktop uninstall** (macOS): `/Applications/Docker.app/Contents/MacOS/uninstall`, which removes the engine and its disk image. The app bundle itself goes to the Trash.
-5. **In-app only** (Signal storage, Chrome site data, Drive offline mode): give the user the exact menu path.
+```bash
+python3 "$SKILL_DIR/scripts/act.py" run tmp/disk-cleanup/plan.json tmp/disk-cleanup/choices.md
+```
+
+Add `--also <id>` for each item a note approved, and `--dry-run` to see first what it would do. The script holds the rules, so don't delete by hand what it skips or moves to the Trash:
+
+- Only ticked items are touched. Links are never followed, and nothing inside a `keep` folder is touched.
+- Each path is looked at again right before it goes. One that changed since `look` stays: tell the user, and look again if they still want it.
+- Only what can be made again is deleted for good: quick wins in a cache folder, ignored build output, and clean worktrees and pushed clones with nothing else in them. Everything else goes to `~/.Trash/cleanup-<date>/`.
+- The script removes the paths itself and never runs an item's `cmd`.
+- `done.jsonl` beside the plan records each path that is gone, so a run that was cut off can be repeated.
+
+Items without `paths` are listed as yours to do. The script checks nothing for them, so run only what was ticked:
+
+1. **Docker Desktop uninstall** (macOS): `/Applications/Docker.app/Contents/MacOS/uninstall`, which removes the engine and its disk image. The app bundle itself goes to the Trash.
+2. **Other tool commands:** run the item's command.
+3. **In-app only** (Signal storage, Chrome site data, Drive offline mode): give the user the exact menu path.
 
 Never empty the Trash for the user. If the harness or a permission check blocks a step, do not retry it or work around it. Write the remaining commands to `tmp/disk-cleanup/finish.sh`, with a comment on each explaining what it does and what it keeps, and hand the user `bash tmp/disk-cleanup/finish.sh` to run themselves.
 
