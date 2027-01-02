@@ -121,6 +121,7 @@ class DiskCleanup(unittest.TestCase):
         self.git("app", "worktree", "add", "-q", "../done", "-b", "done")
         self.file("done/scratch/results.db")
         self.file("app/scratch/handwritten.sh")
+        self.git("app", "config", "status.showUntrackedFiles", "no")
         plan = self.plan({"w": ("easy", "done"), "s": ("quick", "app/scratch")})
         self.assertIn("git ignores", self.warned(plan)["w"])
         self.run_ticked(plan, "w", "s")

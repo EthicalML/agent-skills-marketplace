@@ -86,7 +86,7 @@ def only_here(repo):
     why = []
     if git(repo, "status", "--porcelain", "--untracked-files=all"):
         why.append("changes that are not committed")
-    for line in (git(repo, "status", "--porcelain", "--ignored") or "").splitlines():
+    for line in (git(repo, "status", "--porcelain", "--ignored", "--untracked-files=normal") or "").splitlines():
         name = pathlib.PurePath(line[3:].strip('"')).name
         if line.startswith("!!") and name not in BUILD | {".DS_Store"}:
             why.append(f"{name}, which git ignores and does not keep")
