@@ -45,7 +45,7 @@ Some findings need a specific check before you can classify them:
 
 ## Step 3 — Sort into tiers
 
-Look inside before you call a folder scratch: a `tmp` or `clean` folder can hold scripts and notes written by hand. Treat build output as easy only if git ignores it and it has rested for 14 days. Prefer the tool's own clean command (`cargo clean`, `uv cache clean`).
+Look inside before you call a folder scratch: a `tmp` or `clean` folder can hold scripts and notes written by hand. Treat build output as easy only if git ignores it and it has rested for 14 days. Where a tool has its own clean command (`uv cache clean`, `brew cleanup --prune=all`), give the item that `cmd` and no `paths`.
 
 Put every finding into exactly one tier, with its size, what it is in one plain sentence, what you checked, what the user loses, how it comes back, and the exact command:
 
@@ -60,7 +60,7 @@ Mark estimates as estimates. When two items overlap, such as pruning Docker and 
 
 ## Step 4 — Render the review page
 
-Write `tmp/disk-cleanup/plan.json`. Give every item that stands for files or folders their full paths in `paths`, and put folders the user said to keep in `keep`:
+Write `tmp/disk-cleanup/plan.json`. Give every item that the script is to remove its full paths in `paths`, and put folders the user said to keep in `keep`:
 
 ```json
 {
@@ -101,10 +101,11 @@ Add `--also <id>` for each item a note approved, and `--dry-run` to see first wh
 
 - Only ticked items are touched. Links are never followed, and nothing inside a `keep` folder is touched.
 - Each path is looked at again right before it goes. One that changed since `look` stays: tell the user, and look again if they still want it.
-- Only what can be made again is deleted for good: quick wins, ignored build output and clean worktrees. Everything else goes to `~/.Trash/cleanup-<date>/`.
+- Only what can be made again is deleted for good: quick wins in a cache folder, ignored build output, and clean worktrees and pushed clones with nothing else in them. Everything else goes to `~/.Trash/cleanup-<date>/`.
+- The script removes the paths itself and never runs an item's `cmd`.
 - `done.jsonl` beside the plan records each path that is gone, so a run that was cut off can be repeated.
 
-Items without `paths` (Docker, in-app storage) are listed as yours to do:
+Items without `paths` are listed as yours to do. The script checks nothing for them, so run only what was ticked:
 
 1. **Docker Desktop uninstall** (macOS): `/Applications/Docker.app/Contents/MacOS/uninstall`, which removes the engine and its disk image. The app bundle itself goes to the Trash.
 2. **Other tool commands:** run the item's command.

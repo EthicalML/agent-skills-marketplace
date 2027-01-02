@@ -117,6 +117,62 @@ class DiskCleanup(unittest.TestCase):
         self.assertTrue((self.home / "link").is_symlink())
         self.assertFalse((self.home / ".cache/tool").exists())
 
+    def test_ignored_data_and_own_work_in_a_repository_are_not_deleted(self):
+        self.git("app", "worktree", "add", "-q", "../done", "-b", "done")
+        self.file("done/scratch/results.db")
+        self.file("app/scratch/handwritten.sh")
+        plan = self.plan({"w": ("easy", "done"), "s": ("quick", "app/scratch")})
+        self.assertIn("git ignores", self.warned(plan)["w"])
+        self.run_ticked(plan, "w", "s")
+        self.assertEqual(self.trashed(), ["s-0-scratch", "w-0-done"])
+
+    def test_a_wrong_quick_win_goes_to_the_trash_and_the_trash_stays(self):
+        self.file("Documents/photos/a.jpg")
+        self.file("work-notes/a.md")
+        self.file(".Trash/old/a")
+        plan = self.plan({"d": ("quick", "Documents/photos"), "n": ("quick", "work-notes"), "t": ("quick", ".Trash")})
+        self.run_ticked(plan, "d", "n", "t")
+        self.assertTrue((self.home / ".Trash/old/a").exists())
+        self.assertEqual(self.trashed(), ["d-0-photos", "n-0-work-notes"])
+
+    def test_kept_folders_hold_whatever_their_capitals_or_their_form(self):
+        self.file("Records/target/a.o")
+        for keep in ([str(self.home / "records")], ["$HOME/records"], ["records"]):
+            plan = self.plan({"k": ("quick", "Records/target")})
+            data = json.loads(plan.read_text())
+            data["keep"] = keep
+            plan.write_text(json.dumps(data))
+            self.assertIn("kept" if keep == ["records"] else "you keep", self.run_ticked(plan, "k"))
+        self.assertTrue((self.home / "Records/target/a.o").exists())
+
+    def test_only_the_first_id_of_a_line_is_ticked_and_cmd_is_never_run(self):
+        self.file("app/target/a.o")
+        self.file(".npm/_cacache/x")
+        plan = self.plan({"t": ("easy", "app/target"), "c": ("quick", ".npm/_cacache")})
+        data = json.loads(plan.read_text())
+        data["tiers"][0]["items"][0]["cmd"] = f"rm -rf {self.home}/.npm"
+        plan.write_text(json.dumps(data))
+        choices = self.file("work/choices.md", "- [x] t (1 GB) [id:t] - unlike [id:c]\n")
+        self.act("run", plan, choices)
+        self.assertFalse((self.home / "app/target").exists())
+        self.assertTrue((self.home / ".npm/_cacache/x").exists())
+
+    def test_a_folder_that_cannot_be_read_is_warned_and_the_rest_is_looked_at(self):
+        self.file("app/target/a.o")
+        locked = self.file(".cache/locked/x").parent
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        plan = self.plan({"l": ("quick", ".cache/locked"), "t": ("easy", "app/target")})
+        self.assertIn("could not be read", self.warned(plan)["l"])
+        self.run_ticked(plan, "t")
+        self.assertFalse((self.home / "app/target").exists())
+
+    def test_a_clone_with_submodules_is_warned(self):
+        self.git(".", "clone", "-q", "app", "copy")
+        (self.home / "copy/.git/modules").mkdir()
+        plan = self.plan({"c": ("easy", "copy")})
+        self.assertIn("submodules", self.warned(plan)["c"])
+
     def test_dry_run_changes_nothing_and_a_second_run_knows_what_is_gone(self):
         self.file("app/target/a.o")
         plan = self.plan({"t": ("easy", "app/target")})

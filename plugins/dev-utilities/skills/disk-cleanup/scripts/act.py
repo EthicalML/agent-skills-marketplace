@@ -16,6 +16,8 @@ import time
 
 # Deleted for good only if git ignores them. Anything else that is ignored may be someone's data.
 BUILD = {"node_modules", "target", ".venv", "venv", "build", "dist", ".next", "__pycache__"}
+# A person's own folders: nothing in them is deleted for good.
+OWN = ("documents", "desktop", "pictures", "movies", "music")
 SECRET = (".env", ".env.*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*")
 
 
@@ -32,13 +34,31 @@ def refusal(path, keep):
         return "not a full path"
     if path.is_symlink() or path.parent.resolve() != path.parent:
         return "a link, which is never followed"
-    if path == home or path in home.parents or (path.parent == home and path.name in ("Documents", "Desktop", "Library", "Pictures")):
+    # The Mac's disk does not tell capitals apart, so neither does this.
+    mine, top = folded(path), folded(home)
+    if top[:len(mine)] == mine or mine[:-1] == top and mine[-1] in (*OWN, "library"):
         return "too much at once"
-    for kept in keep:
-        kept = pathlib.Path(kept).expanduser()
-        if path == kept or kept in path.parents or path in kept.parents:
-            return f"you keep {kept}"
+    if mine[:len(top) + 1] == (*top, ".trash"):
+        return "the Trash is yours to empty"
+    for entry in keep:
+        kept = pathlib.Path(os.path.expandvars(entry)).expanduser()
+        if not kept.is_absolute():
+            return f"the kept folder {entry} is not a full path"
+        for other in (folded(kept), folded(kept.resolve())):
+            if mine[:len(other)] == other or other[:len(mine)] == mine:
+                return f"you keep {kept}"
     return None
+
+
+def folded(path):
+    return tuple(part.casefold() for part in path.parts)
+
+
+def cache(path):
+    """Whether the place itself says that its program makes it again."""
+    names = folded(path)
+    below = names[len(folded(pathlib.Path.home().resolve())):]
+    return not (below and below[0] in OWN) and any("cache" in n or n == "deriveddata" for n in names)
 
 
 def walk(path):
@@ -66,7 +86,13 @@ def only_here(repo):
     why = []
     if git(repo, "status", "--porcelain", "--untracked-files=all"):
         why.append("changes that are not committed")
+    for line in (git(repo, "status", "--porcelain", "--ignored") or "").splitlines():
+        name = pathlib.PurePath(line[3:].strip('"')).name
+        if line.startswith("!!") and name not in BUILD | {".DS_Store"}:
+            why.append(f"{name}, which git ignores and does not keep")
     if (repo / ".git").is_dir():  # a clone: its branches and stashes go with it
+        if (repo / ".git" / "modules").exists():
+            why.append("submodules, which may hold work of their own")
         commits = git(repo, "rev-list", "--count", "--branches", "HEAD", "--not", "--remotes")
         if commits != "0":
             why.append(f"{commits or 'some'} commits that are only in this copy")
@@ -94,9 +120,8 @@ def judge(path, tier):
         build = path.name in BUILD and git(top, "ls-files", "--", str(path)) == "" and git(top, "check-ignore", "-q", str(path)) is not None
         if build:
             return "delete", state, []
-        if tier != "quick":
-            return "trash", state, ["in no git"] if git(top, "ls-files", "--", str(path)) == "" else ["in a repository, and not build output"]
-    if tier == "quick":  # caches and the like, which their programs make again
+        return "trash", state, ["in no git"] if git(top, "ls-files", "--", str(path)) == "" else ["in a repository, and not build output"]
+    if tier == "quick" and cache(path):
         return "delete", state, []
     return "trash", state, ["in no git"]
 
@@ -119,7 +144,11 @@ def look(plan_file):
             if no or not path.exists():
                 warn.append(no or "not there")
                 continue
-            how, state, why = judge(path, tier)
+            try:
+                how, state, why = judge(path, tier)
+            except OSError as error:
+                warn.append(f"could not be read ({error.strerror})")
+                continue
             seen[name] = {"how": how, **state}
             warn += why
         item["look"] = seen
@@ -131,7 +160,7 @@ def look(plan_file):
 
 def run(plan_file, choices, also, dry):
     plan = json.loads(plan_file.read_text(encoding="utf-8"))
-    ticked = set(re.findall(r"^- \[x\] .*\[id:([^\]]+)\]", choices.read_text(encoding="utf-8"), re.M)) | set(also)
+    ticked = set(re.findall(r"^- \[x\] (?:(?!\[id:).)*\[id:([^\]]+)\]", choices.read_text(encoding="utf-8"), re.M)) | set(also)
     record = plan_file.with_name("done.jsonl")
     done = {json.loads(line)["path"] for line in record.read_text().splitlines()} if record.exists() else set()
     trash = pathlib.Path.home() / ".Trash" / time.strftime("cleanup-%Y-%m-%d-%H%M%S")
@@ -168,8 +197,6 @@ def run(plan_file, choices, also, dry):
                 elif how == "worktree":
                     main = pathlib.Path(git(path, "rev-parse", "--path-format=absolute", "--git-common-dir"))
                     subprocess.run(["git", "--git-dir", str(main), "worktree", "remove", str(path)], check=True)
-                elif item.get("cmd") and len(item["paths"]) == 1:
-                    subprocess.run(item["cmd"], shell=True, check=True)
                 elif path.is_dir():
                     shutil.rmtree(path)
                 else:

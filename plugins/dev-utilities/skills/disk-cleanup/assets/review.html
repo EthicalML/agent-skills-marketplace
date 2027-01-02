@@ -86,7 +86,8 @@ document.getElementById("export").onclick = e => {
   const md = ["# " + PLAN.title + ": my choices"]; let cur = "";
   items.filter(i => !i.risky).forEach(i => { const x = st[i.id] || {}; if (!x.on && !x.note) return;
     if (i.tier !== cur) { cur = i.tier; md.push("", "## " + cur); }
-    md.push(`- [${x.on ? "x" : " "}] ${i.name} (${i.gb} GB) [id:${i.id}]${x.note ? " — " + x.note : ""}`); });
+    const line = s => String(s).replace(/\s+/g, " ");
+    md.push(`- [${x.on ? "x" : " "}] ${line(i.name)} (${i.gb} GB) [id:${i.id}]${x.note ? " — " + line(x.note) : ""}`); });
   md.push("", "Selected: " + document.getElementById("sel").textContent);
   navigator.clipboard.writeText(md.join("\n")); e.target.textContent = "Copied, paste it back to the agent";
   setTimeout(() => e.target.textContent = "Copy my choices as markdown", 2000);
